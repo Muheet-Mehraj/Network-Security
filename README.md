@@ -1,58 +1,245 @@
----
-title: Network Security
-sdk: docker
-app_port: 7860
----
+# Network Security · Explainable phishing detection
 
-# Network Security · URL phishing detection
+[![CI and deployment](https://github.com/Muheet-Mehraj/Network-Security/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/Muheet-Mehraj/Network-Security/actions/workflows/main.yml)
+[![Try the Hugging Face Space](https://img.shields.io/badge/Hugging%20Face-Live%20demo-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/spaces/Muheet-Mehraj/network-security)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115.14-009688?logo=fastapi&logoColor=white)](app.py)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](compose.yaml)
+[![MLflow](https://img.shields.io/badge/MLflow-2.22.1-0194E2?logo=mlflow&logoColor=white)](engine.py)
+[![Phishing F1 on held-out domains](https://img.shields.io/badge/Phishing%20F1-0.865-126554)](#model-evaluation)
 
-Paste an HTTP(S) URL into the web UI or POST it to FastAPI. The service parses six lexical features locally, scores them with a random forest and returns three signed TreeSHAP contributions to the phishing score. It never opens the URL. Confidence is the winning class score and is uncalibrated. A low score cannot establish that a site is safe.
+**Check a URL without opening it.** A random forest scores the address, and a visual report explains which features raised or lowered the score. A separate domain check helps readers spot familiar brand names embedded in an unrelated hostname.
 
-## Try it
+**[Open the live checker](https://muheet-mehraj-network-security.static.hf.space/index.html)** · [Run locally](#quickstart) · [API](#api-reference) · [Evaluation](#model-evaluation) · [Retraining](#drift-and-retraining) · [Contributing](#development-and-testing)
 
-Run `docker compose up --build` and allow time for initial training. Open [the UI](http://localhost:7860), [API docs](http://localhost:7860/docs), [monitor](http://localhost:7860/status) or [MLflow](http://localhost:5000). MongoDB stays internal. Only give trusted users access to MLflow and its artifacts.
+## Try it in a minute
 
-```sh
-curl -s http://localhost:7860/predict -H 'Content-Type: application/json' -d '{"url":"https://example.org/"}'
+Paste these addresses into the checker and compare the highlighted domains. The first uses the reserved `.example` suffix.
+
+| Address | Example model score | What to look for |
+|---|---:|---|
+| `https://login.microsoft.com.security-check.example` | 95.8% | The Microsoft name appears to the left of `security-check.example`. The UI flags a possible impersonation. |
+| `https://login.microsoft.com` | 10.4% | The highlighted domain is `microsoft.com`. It matches the built-in list. |
+
+<details>
+<summary><strong>View the first result and its SHAP chart</strong></summary>
+
+![Example report showing a 95.8% phishing score, the highlighted example domain, a Microsoft impersonation warning and three signed feature contributions](docs/url-report.png)
+
+</details>
+
+The first address uses HTTPS. That lowered its score by **6.90 percentage points**. The hostname length raised it by **53.16 points** and the hyphen count by **9.27 points**. HTTPS protects the connection, but a phishing site can use it too.
+
+The bars show the three strongest SHAP contributions relative to the model's baseline. They omit the baseline and remaining features, so their sum alone does not equal the score. The brand warning never changes the model output.
+
+> **How to use the score**
+>
+> The score is uncalibrated. Treat it as a screening signal. The checker ignores paths, query strings, redirects and page content. Two pages on the same host can receive identical scores even if one is malicious. Never rely on a low score to authorize a payment or enter credentials.
+
+## Architecture
+
+| Capability | Public Hugging Face Space | Self-hosted FastAPI |
+|---|---|---|
+| Inference | JavaScript evaluates the exported forest in your browser | Python loads the production model from MLflow |
+| Explanations | Browser computes Shapley values over all 64 feature subsets | SHAP TreeExplainer returns signed contributions |
+| Domain and brand checks | Browser UI | Same browser UI when served by FastAPI |
+| Prediction history | No prediction request leaves the browser | MongoDB with Compose, SQLite in standalone mode |
+| Model updates | New model export on a successful release | Verified labels, shadow predictions and an F1 promotion check |
+
+```mermaid
+flowchart TD
+    A[Reviewed URL dataset] --> B[Grouped cross-validation]
+    B --> C[Selected random forest]
+    C --> D[JSON export]
+    D --> E[Static browser demo]
+    C --> F[MLflow production model]
+    F --> G[FastAPI prediction and SHAP]
+    G --> H[Numeric prediction events]
+    H --> I[Evidently drift check]
+    I -->|Threshold reached| J[Check for new verified labels]
+    J -->|Reviewed batch available| K[Train staging model]
+    K --> L[Shadow traffic]
+    L --> M{Higher held-out F1?}
+    M -->|Yes| F
+    M -->|No| N[Keep current model]
 ```
 
-For standalone development use Python 3.12 in a fresh virtual environment.
+The public demo runs independently of the API. Its traffic cannot trigger backend retraining. Promoting a model in a local registry does not update the public Space.
 
-```sh
+### What the checker reads
+
+[Training and inference](train.py) use six features after normalizing the hostname and removing a leading `www.`.
+
+| Feature | Meaning |
+|---|---|
+| `host_length` | Number of characters in the normalized hostname |
+| `digits` | Number of numeric characters in the host |
+| `hyphens` | Number of hyphens in the host |
+| `http` | 1 for HTTP and 0 for HTTPS |
+| `userinfo` | Whether the URL authority contains an `@` separator |
+| `punycode` | Whether the host contains the `xn--` prefix used for internationalized labels |
+
+The [domain inspector](demo/inspect.js) uses a bundled public suffix list, including private hosting boundaries. It distinguishes IP addresses, reserved examples and estimated domains. Its limited brand list and simple character substitutions can miss impersonations or flag legitimate sites. A domain match cannot prove ownership. Browser and Python URL parsers may also normalize unusual inputs differently.
+
+## Quickstart
+
+Install Git and Docker with the Compose plugin. The repository includes the training sample and evaluation data. Local startup requires no Hugging Face token.
+
+```bash
+git clone https://github.com/Muheet-Mehraj/Network-Security.git
+cd Network-Security
+docker compose up --build
+```
+
+The first startup trains and registers a model if no production version exists. Once the API passes its health check, Compose starts the MLflow server.
+
+| Local service | Where to go |
+|---|---|
+| URL checker | [localhost:7860](http://localhost:7860/) |
+| Interactive OpenAPI docs | [localhost:7860/docs](http://localhost:7860/docs) |
+| Model and drift status | [localhost:7860/status](http://localhost:7860/status) |
+| MLflow experiments and registry | [localhost:5000](http://localhost:5000/) |
+| MongoDB | Internal Compose service at `mongo:27017` |
+
+Use `docker compose logs -f api` to inspect startup. Stop with `docker compose down`. The named volumes retain model state and MongoDB events.
+
+**Deployment precautions.** Compose publishes the API on port 7860. Keep it on a trusted network or restrict the port binding to loopback. Add authentication, request limits, TLS and retention policies before exposing it publicly. Keep MLflow and model artifacts restricted to trusted users.
+
+## API reference
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/` | Interactive checker |
+| GET | `/status` | Production and staging versions, plus available monitoring results |
+| POST | `/predict` | Classification, risk, confidence, model version and three contributions |
+
+Send an HTTP or HTTPS URL up to 4,096 characters long to a running local instance.
+
+```bash
+curl -sS http://localhost:7860/predict \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://login.microsoft.com.security-check.example"}'
+```
+
+Example response, rounded for readability
+
+```json
+{
+  "phishing": true,
+  "confidence": 0.958441,
+  "risk": 0.958441,
+  "version": "1",
+  "reasons": {
+    "host_length": 0.531613,
+    "hyphens": 0.092669,
+    "http": -0.069017
+  }
+}
+```
+
+- **Risk** is the forest's phishing score. Scores at or above 0.5 set `phishing` to `true`.
+- **Confidence** is the winning class score, `max(risk, 1 - risk)`. A low-risk prediction can have high confidence.
+- **Reasons** are signed contributions in score units. Multiply by 100 for percentage points.
+- **Version** identifies the serving MLflow model. A staging model never supplies the response.
+
+Missing fields, unsupported schemes and malformed URLs rejected by the parser return HTTP 422. The UI computes the domain highlights and brand warnings separately. They are absent from the JSON response.
+
+## Model evaluation
+
+Phishing is the positive class. Model selection uses mean F1 across three stratified group folds. Each candidate has 60 trees. The search compares maximum depths of 6 and 12 with random seed 42.
+
+| Benchmark | Selected depth | CV F1 | Test rows | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| URL model used by the checker | 6 | 0.87758 | 5,000 | 0.93559 | 0.80349 | 0.86453 |
+| Original 30-feature dataset | 12 | 0.93034 | 2,144 | 0.96062 | 0.95175 | 0.95616 |
+
+**What the URL result means.** The audit contained 1,374 phishing URLs. The model detected 1,104 and missed 270. Real-world precision will vary with the prevalence and types of phishing attempts.
+
+### How the evaluation avoids overlap
+
+1. Start with 20,000 deduplicated URLs in `urls.csv.gz`. Group by registrable domain, falling back to the host when necessary.
+2. Reserve 20% of groups for the original test split. Reserve 20% of the remaining groups for future promotion decisions. Fit and select models on the training groups only.
+3. Early smoke tests exposed collection bias in path structure and dot counts. After removing those signals and normalizing `www.`, retire the original URL test split.
+4. Report the revised model on `audit.csv.gz`, a separate sample of 5,000 distinct domains outside the entire development sample. The source was deduplicated and shuffled with seed 81. The promotion process excludes these domains.
+
+The audit comes from the same underlying collection and has no temporal holdout. Evaluate recent, independently labeled traffic before relying on these results in another environment.
+
+The [original CSV](Network_Data/phisingData.csv) contains precomputed page and reputation signals that cannot be recovered from a URL alone. Its benchmark groups identical feature vectors and treats `Result = -1` as phishing. The two rows above measure different tasks and cannot establish which model would perform better on the same traffic.
+
+## Drift and retraining
+
+The [monitor](engine.py) checks incoming data every minute. The following defaults apply to a single API worker.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `STATE` | `state/` locally, `/state` in Docker | Registry database, model artifacts and reviewed batch |
+| `MONGO_URI` | Unset locally | Selects MongoDB when supplied, otherwise SQLite |
+| `WINDOW` | `200` | Minimum number of recent events per production and staging pair |
+| `DRIFT` | `0.4` | Fraction of features Evidently must flag to trigger the label check |
+
+**Detection.** The API records numeric features, model versions and scores. The prediction handler does not persist raw URLs. Evidently compares the recent window with the initial training distribution. With six features, at least three must drift to cross the default threshold. Drift alone cannot establish a drop in accuracy.
+
+**Verified labels.** Maintain a cumulative `verified.csv` with columns `URL,label`. Use the source convention of **0 for phishing and 1 for legitimate**. Include both classes, unique URLs and no evaluation domains. Keep this file private and review it before ingestion. The system never treats its own predictions as ground truth.
+
+```bash
+docker compose cp verified.csv api:/state/verified.csv
+curl -sS http://localhost:7860/status
+```
+
+For standalone mode, place the file in `state/verified.csv`. The monitor checks the batch hash when drift is high. It skips the last processed batch. Each new candidate trains on the base training partition plus the supplied cumulative file.
+
+**Shadow and promotion.** MLflow tracks versions under `url-forest-v2` using the `staging` and `production` aliases. The candidate scores the next window alongside production. The monitor reports disagreement and compares both models on the separate promotion partition. A strictly higher phishing F1 promotes the candidate. A tie or worse result retains production. Refresh the promotion data periodically to reduce repeated-selection bias.
+
+## Development and testing
+
+Use Python 3.12 and Node.js. The commands below use a POSIX shell.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt pytest httpx ruff
+
 ruff check .
 python -m pytest -q
-python train.py
-uvicorn app:app --port 7860
+node test_ui.js
+docker compose config -q
 ```
 
-Single worker only. Without MONGO_URI, prediction events use SQLite under STATE (default state/). Events retain numeric features, versions and scores. No raw input URLs are stored by the prediction handler. Protect the databases, set retention limits before sustained use and avoid submitting sensitive links. Local loopback with SQLite, one HTTPX connection and 100 sequential example.org predictions after one warmup measured 7.50 ms median and 9.34 ms p95. This measures a single client. Run `k6 run load.js` against an isolated local instance since synthetic traffic affects drift.
+| Command | Purpose |
+|---|---|
+| `python train.py` | Reproduce both benchmark reports |
+| `uvicorn app:app --port 7860` | Run the standalone API with SQLite |
+| `python export_demo.py` | Train the base forest and write `demo/model.json` |
+| `python -m http.server 8080 --directory demo` | Serve the exported browser demo at [localhost:8080](http://localhost:8080/) |
+| `k6 run load.js` | Run three virtual users for 30 seconds against the local API |
 
-## Evaluation
+The [Python suite](test_platform.py) checks input validation, split isolation, drift, API responses, shadow scoring and promotion logic. The [JavaScript suite](test_ui.js) covers domain boundaries, private suffixes, misleading brand references and IP addresses.
 
-Phishing is the positive class. Seed 42, group shuffle split, 20% of groups for final testing, 20% of remaining groups for promotion. Select depth 6 or 12 with mean three-fold stratified group CV F1 on training only. The URL forest selected depth 6 and the original benchmark selected depth 12. Each uses 60 trees. After an initial evaluation exposed collection bias in smoke tests, we removed path and dot-count signals and normalized www. The first URL test split was retired. The reported URL test uses audit.csv.gz, a fresh sample of 5,000 domains outside the entire development sample, drawn without domain replacement after shuffling the deduplicated UCI source with seed 81.
+**Latency.** A local loopback measurement with SQLite and one persistent HTTPX connection recorded **7.50 ms median** and **9.34 ms p95** over 100 sequential requests after one warmup. This was a single-client measurement. Run the separate k6 test on an isolated instance because synthetic traffic affects drift.
 
-| Dataset | Group | CV F1 | Test rows | Precision | Recall | F1 |
-|---|---|---:|---:|---:|---:|---:|
-| URL service | Registrable domain or host | .87758 | 5000 | .93559 | .80349 | .86453 |
-| Original 30 features | Identical feature vectors | .93034 | 2144 | .96062 | .95175 | .95616 |
+## CI and deployment
 
-These are different datasets. The original CSV lacks URLs and includes page and reputation signals. Its Result value -1 indicates phishing. Its benchmark cannot establish live performance. Even the URL benchmark can reflect collection artifacts such as HTTPS frequency. It has no temporal holdout. Evaluate fresh verified traffic before relying on these scores.
+The [GitHub Actions workflow](.github/workflows/main.yml) runs on pushes and pull requests. It checks JavaScript behavior, Ruff, pytest, Compose configuration, the Docker build and browser model export. A failed test job blocks both publishing jobs.
 
-From the same source as audit.csv.gz, urls.csv.gz contains a seeded sample of 20,000 deduplicated URL and label pairs from [PhiUSIIL Phishing URL Dataset](https://doi.org/10.24432/C5M002), Prasad & Chandra, UCI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Treat URLs as unsafe data. To regenerate, download the UCI zip and run `python -c 'import train; train.sample("source.zip")'`. Legacy batch scripts in Networksecurity and main.py belong to the earlier AWS pipeline and are outside this runtime and test suite.
+After a successful push to `main`, two jobs run independently.
 
-## Retraining
+- **Container release** publishes `ghcr.io/muheet-mehraj/network-security` with the commit SHA and `latest` tags. Use the SHA to pin a specific build.
+- **Static demo** uses [publish.py](publish.py) to upload the browser assets and exported model to the [Hugging Face Space](https://huggingface.co/spaces/Muheet-Mehraj/network-security). Fork maintainers need an Actions secret named `HF_TOKEN` with write access to the token owner's `network-security` Space. Never commit the token.
 
-Every minute Evidently compares the latest WINDOW predictions (default 200) with the initial training distribution. At least DRIFT (default 0.4) of columns must drift. Drift alone supplies no labels. Maintain a cumulative reviewed CSV with headers URL,label and both classes (0 phishing, 1 legitimate). Exclude evaluation domains. For Compose supply it with `docker compose cp verified.csv api:/state/verified.csv`. Standalone uses state/verified.csv.
+## Repository guide
 
-Each changed batch trains a candidate on the base training partition plus reviewed records. MLflow assigns the staging alias. The next window records both scores while production alone answers requests. The monitor reports disagreement and promotes only on strictly higher phishing F1 on the promotion partition. Refresh that partition periodically to limit selection bias. The final test partition stays outside the loop.
+| Path | Responsibility |
+|---|---|
+| [train.py](train.py) | URL parsing, feature extraction, grouped splits and evaluation |
+| [app.py](app.py) | FastAPI routes, event storage and monitoring schedule |
+| [engine.py](engine.py) | Inference, SHAP, registry, drift checks and candidate promotion |
+| [demo/](demo/) | Shared UI, JavaScript inference, domain inspector and suffix data |
+| [export_demo.py](export_demo.py) | Serialization of the trained forest for browser inference |
+| [Dockerfile](Dockerfile) and [compose.yaml](compose.yaml) | API image and local services |
+| [Networksecurity/](Networksecurity/) and [main.py](main.py) | Earlier batch pipeline retained for reference, outside the current service and test suite |
 
-## Publishing
+## Data and attribution
 
-GitHub Actions runs Ruff, pytest and Docker build on pushes and pull requests. Passing main pushes publish GHCR tags latest and the commit SHA. Add a Hugging Face write token as the GitHub Actions secret HF_TOKEN. The release job creates or updates the token owner's network-security static Space. The demo runs the exported forest and Shapley calculations in the browser. Browser URL normalization can differ from Python for unusual inputs. The API, logging and retraining run separately through Docker Compose. Reserve that name for this project. Space storage is ephemeral, so logs, registry and reviewed labels can disappear on restart.
+The URL samples are derived from [PhiUSIIL Phishing URL (Website)](https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset) by Arvind Prasad and Shalini Chandra, distributed through the UCI Machine Learning Repository under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The samples retain URL and label columns, remove duplicate URLs and use the sampling rules described above. Treat all dataset URLs as potentially unsafe.
 
-## Reading the [live demo](https://muheet-mehraj-network-security.static.hf.space/index.html)
-
-The highlighted portion uses the bundled tldts 7.6.9 public suffix list, including private hosting boundaries. Reserved examples and estimated domains are labeled separately. This check cannot establish ownership. A small list of brands, known domains and simple character substitutions provides independent warnings. A warning can be wrong and the absence of one is no guarantee.
-
-The meter shows phishing score even when the predicted class is lower risk. Contributions use percentage points relative to the model baseline. Each chart scales to its largest displayed contribution with a minimum range of ±10 points. The UI shows only the three strongest influences. Run `node test_ui.js` for domain and brand regression checks.
+The browser bundles [tldts](https://github.com/remusao/tldts) 7.6.9 under its [MIT license](demo/tldts-LICENSE.txt). These licenses apply to the respective data and dependency.
