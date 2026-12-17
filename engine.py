@@ -10,7 +10,7 @@ from sklearn.metrics import f1_score
 
 from train import data, parse, select, split
 
-NAME = "url-forest"
+NAME = "url-forest-v2"
 ROOT = Path(os.getenv("STATE", "state")).resolve()
 WINDOW = int(os.getenv("WINDOW", "200"))
 THRESHOLD = float(os.getenv("DRIFT", "0.4"))
@@ -41,10 +41,13 @@ class Engine:
         self.ref, self.labels = x.loc[a], y.loc[a]
         self.groups = g.loc[a]
         self.blocked = set(g.loc[b.union(c)])
+        self.blocked.update(data("audit.csv.gz")[2])
         self.gate = x.loc[b], y.loc[b]
         if not self.client.search_registered_models(filter_string=f"name = '{NAME}'"):
             self.client.create_registered_model(NAME)
-        aliases = self.client.get_registered_model(NAME).aliases
+        aliases = {
+            k: str(v) for k, v in self.client.get_registered_model(NAME).aliases.items()
+        }
         self.version = aliases.get("production")
         if not self.version:
             self.version = self.register(select(self.ref, self.labels, self.groups))

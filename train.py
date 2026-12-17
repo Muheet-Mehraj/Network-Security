@@ -25,17 +25,13 @@ def parse(url: str) -> tuple[dict, str]:
     if not re.fullmatch("[a-z0-9.:-]+", h):
         raise ValueError
     domain = suffix(h)
+    h = h.removeprefix("www.")
     return {
-        "length": len(url),
         "host_length": len(h),
-        "digits": sum(c.isdigit() for c in url),
-        "dots": h.count("."),
+        "digits": sum(c.isdigit() for c in h),
         "hyphens": h.count("-"),
         "http": int(u.scheme == "http"),
         "userinfo": int("@" in u.netloc),
-        "path_length": len(u.path.rstrip("/")),
-        "query_length": len(u.query),
-        "escapes": url.count("%"),
         "punycode": int("xn--" in h),
     }, domain.top_domain_under_public_suffix or h
 
@@ -101,7 +97,12 @@ def evaluate(x, y, g) -> None:
 
 
 if __name__ == "__main__":
-    evaluate(*data())
+    x, y, g = data()
+    a, _, _ = split(g)
+    model = select(x.loc[a], y.loc[a], g.loc[a])
+    xx, yy, gg = data("audit.csv.gz")
+    assert set(g).isdisjoint(gg)
+    print(classification_report(yy, model.predict(xx), digits=5))
     df = pd.read_csv("Network_Data/phisingData.csv")
     y = (df.pop("Result") == -1).astype(int)
     evaluate(df, y, pd.util.hash_pandas_object(df, index=False))

@@ -33,7 +33,11 @@ jobs:
           docker build -t "$image:$GITHUB_SHA" -t "$image:latest" .
           docker push "$image:$GITHUB_SHA"
           docker push "$image:latest"
-      - env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
-        run: |
-          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK"; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install huggingface_hub==0.34.4
+      - name: Publish Docker Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python publish.py

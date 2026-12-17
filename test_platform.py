@@ -65,3 +65,8 @@ def test_service(tmp_path, monkeypatch):
         monkeypatch.setattr(engine, "f1_score", lambda *args: next(scores))
         e.tick()
         assert e.version == "2" and not e.shadow
+
+
+def test_collection_bias():
+    assert parse("https://example.org/")[0] == parse("https://www.example.org/about")[0]
+    assert set(data()[2]).isdisjoint(data("audit.csv.gz")[2])
