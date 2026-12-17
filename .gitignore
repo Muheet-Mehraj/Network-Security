@@ -12,3 +12,4 @@ __pycache__/
 state/
 mlruns/
 artifacts/
+demo/model.json

@@ -8,21 +8,11 @@ if __name__ == "__main__":
         raise SystemExit("Configure HF_TOKEN in Actions secrets")
     api = HfApi(token=token)
     repo = api.whoami()["name"] + "/network-security"
-    api.create_repo(repo, repo_type="space", space_sdk="docker", exist_ok=True)
+    api.create_repo(repo, repo_type="space", space_sdk="static", exist_ok=True)
     api.upload_folder(
         repo_id=repo,
         repo_type="space",
-        folder_path=".",
-        allow_patterns=[
-            "README.md",
-            "Dockerfile",
-            "requirements.txt",
-            "index.html",
-            "train.py",
-            "engine.py",
-            "app.py",
-            "urls.csv.gz",
-            "audit.csv.gz",
-        ],
+        folder_path="demo",
+        allow_patterns=["index.html", "README.md", "score.js", "model.json"],
     )
     print(f"https://huggingface.co/spaces/{repo}")

@@ -14,6 +14,11 @@ jobs:
       - run: pip install -r requirements.txt pytest httpx ruff
       - run: ruff check . && python -m pytest -q
       - run: docker compose config -q && docker build -t check .
+      - run: python export_demo.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-model
+          path: demo/model.json
   release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -33,11 +38,21 @@ jobs:
           docker build -t "$image:$GITHUB_SHA" -t "$image:latest" .
           docker push "$image:$GITHUB_SHA"
           docker push "$image:latest"
+  demo:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-model
+          path: demo
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install huggingface_hub==0.34.4
-      - name: Publish Docker Space
+      - name: Publish static Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python publish.py
