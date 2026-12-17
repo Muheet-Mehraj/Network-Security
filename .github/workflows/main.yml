@@ -17,9 +17,9 @@ jobs:
       - run: docker compose config -q && docker build -t check .
       - name: Smoke test container entry point and bundled assets
         run: |
-          docker run --rm -d --name checker -p 127.0.0.1:7860:7860 check
-          trap 'docker logs checker; docker stop checker || true' EXIT
-          curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:7860/status
+          docker run -d --name checker -p 127.0.0.1:7860:7860 check
+          trap 'docker logs checker; docker rm -f checker || true' EXIT
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors --max-time 5 http://localhost:7860/status
           curl -fsS http://localhost:7860/ -o /dev/null
           curl -fsS http://localhost:7860/predict -H 'Content-Type: application/json' -d '{"url":"https://example.org"}'
       - run: python -m scripts.export_demo
