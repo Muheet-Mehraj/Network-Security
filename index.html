@@ -1,36 +1,6 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Network Security · URL check</title>
-<style>
-body{background:#edf2ef;color:#113c36;font:17px/1.6 system-ui;margin:8vh auto;padding:0 5%;max-width:760px}
-header,aside{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}header{font:bold 13px monospace;letter-spacing:2px}
-h1{font-size:clamp(36px,7vw,68px);line-height:1.05;letter-spacing:-.055em;margin:64px 0 12px}
-form,aside{background:white;padding:24px;border-radius:16px;margin:32px 0}
-input,button{box-sizing:border-box;font:inherit;border:1px solid #abc1bb;border-radius:8px;padding:14px;width:100%}
-button{cursor:pointer;background:#125f54;color:white;margin-top:12px;font-weight:bold}
-output{display:block;white-space:pre-line}small{color:#41655f}a{color:inherit}
-</style>
-<header>◈ NETWORK SECURITY <a href="/docs">API DOCS ↗</a></header>
-<h1>Check a link before<br>you open it.</h1>
-<p>We check the hostname, scheme and presence of user information. We ignore paths and never visit the site.</p>
-<form><label for="url">Website address</label><input id="url" required type="url" maxlength="4096" placeholder="https://example.org" autocomplete="off">
-<button>Check URL →</button><output aria-live="polite"></output></form>
-<small>Even a low score can miss phishing. Avoid sharing private links. We record numeric features and scores.</small>
-<aside id="stats">Loading model status…</aside>
-<script>
-const out=document.querySelector('output'), pct=x=>(100*x).toFixed(1)+'%'
-document.querySelector('form').onsubmit=async e=>{
- e.preventDefault()
- out.textContent='Checking…'
- try{
- const response=await fetch('/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('input').value})})
- if(!response.ok)throw Error()
- const r=await response.json()
- out.textContent='\n'+(r.phishing?'Likely phishing':'Lower risk')+' · '+pct(r.confidence)+' model confidence\n\nTop influences on phishing score (SHAP)\n'+Object.entries(r.reasons).map(([k,v])=>k.replaceAll('_',' ')+'   '+(v>0?'+':'')+(100*v).toFixed(2)+' points').join('\n')
- }catch{out.textContent='Unable to score. Check the HTTP or HTTPS address and try again.'}
-}
-async function refresh(){
- const s=await (await fetch('/status')).json()
- document.querySelector('#stats').textContent='Production v'+s.production+'  ·  Shadow '+(s.staging||'off')+'  ·  Drift '+(s.drift==null?'awaiting traffic':pct(s.drift))+'  '+(s.action||'')
-}
-refresh();setInterval(refresh,60000)
-</script></html>
+<!doctype html>
+<html lang="en">
+<title>Network Security</title>
+<meta http-equiv="refresh" content="0;url=https://muheet-mehraj-network-security.static.hf.space/index.html">
+<a href="https://muheet-mehraj-network-security.static.hf.space/index.html">Open the live link checker</a>
+</html>

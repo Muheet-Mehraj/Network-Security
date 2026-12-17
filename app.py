@@ -4,9 +4,10 @@ import logging
 import os
 import sqlite3
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from pymongo import MongoClient
 
@@ -82,7 +83,21 @@ class Input(BaseModel):
 
 @app.get("/")
 def home():
-    return FileResponse("index.html")
+    return HTMLResponse(
+        Path("demo/index.html")
+        .read_text()
+        .replace('<script src="./score.js"></script>', "")
+    )
+
+
+@app.get("/inspect.js")
+def inspect_script():
+    return FileResponse("demo/inspect.js")
+
+
+@app.get("/tldts.js")
+def suffix_script():
+    return FileResponse("demo/tldts.js")
 
 
 @app.get("/status")

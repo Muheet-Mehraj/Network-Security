@@ -12,6 +12,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt pytest httpx ruff
+      - run: node test_ui.js
       - run: ruff check . && python -m pytest -q
       - run: docker compose config -q && docker build -t check .
       - run: python export_demo.py

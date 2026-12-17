@@ -3,6 +3,10 @@
 !train.py
 !engine.py
 !app.py
-!index.html
 !urls.csv.gz
 !audit.csv.gz
+
+!demo/index.html
+!demo/inspect.js
+!demo/tldts.js
+!demo/tldts-LICENSE.txt

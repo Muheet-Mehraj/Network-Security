@@ -13,6 +13,14 @@ if __name__ == "__main__":
         repo_id=repo,
         repo_type="space",
         folder_path="demo",
-        allow_patterns=["index.html", "README.md", "score.js", "model.json"],
+        allow_patterns=[
+            "index.html",
+            "README.md",
+            "score.js",
+            "inspect.js",
+            "tldts.js",
+            "tldts-LICENSE.txt",
+            "model.json",
+        ],
     )
     print(f"https://huggingface.co/spaces/{repo}")

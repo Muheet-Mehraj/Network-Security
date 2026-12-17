@@ -1,31 +1,108 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Network Security · URL check</title>
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network Security · Link check</title>
 <style>
-body{background:#edf2ef;color:#113c36;font:17px/1.6 system-ui;margin:8vh auto;padding:0 5%;max-width:760px}
-header,aside{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}header{font:bold 13px monospace;letter-spacing:2px}
-h1{font-size:clamp(36px,7vw,68px);line-height:1.05;letter-spacing:-.055em;margin:64px 0 12px}
-form,aside{background:white;padding:24px;border-radius:16px;margin:32px 0}
-input,button{box-sizing:border-box;font:inherit;border:1px solid #abc1bb;border-radius:8px;padding:14px;width:100%}
-button{cursor:pointer;background:#125f54;color:white;margin-top:12px;font-weight:bold}
-output{display:block;white-space:pre-line}small{color:#41655f}a{color:inherit}
+*{box-sizing:border-box}body{margin:0 auto;padding:34px 20px 60px;max-width:840px;background:#edf3f0;color:#113a34;font:16px/1.48 system-ui,sans-serif}
+header,.row,form{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header,label,.tag{font:bold 12px/1.4 monospace;text-transform:uppercase;letter-spacing:1.4px}
+a{color:inherit}h1{font-size:clamp(36px,6vw,56px);line-height:1.04;letter-spacing:-.055em;margin:40px 0 12px}
+p{margin:6px 0 16px}small,p,footer{color:#45645e}section{background:white;padding:clamp(17px,4vw,28px);border-radius:20px;margin:18px 0}
+input,button{font:inherit;padding:13px;border:1px solid #a0b9b3;border-radius:10px}
+input{min-width:0;flex:1}button{cursor:pointer;background:#075e50;color:white;font-weight:bold;border:none;padding-inline:24px}
+button:hover{background:#104138}form{margin-top:8px}.issue{background:#fff2dc;border-left:4px solid #bc710b;padding:13px;margin:12px 0;color:#733e01;overflow-wrap:anywhere}
+h2,h3{margin:0;letter-spacing:-.03em}h2{font-size:clamp(22px,4vw,30px)}h3{font-size:18px}
+#meter{height:13px;border-radius:12px;background:#e9eeec;position:relative;margin:8px 0}
+#fill{height:100%;border-radius:inherit}#meter:after,.axis:after{content:'';position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#607c76}
+#host{font:18px/1.6 monospace;overflow-wrap:anywhere;color:#57716c;margin:6px 0}
+mark{background:#caf3df;color:#103f32;font-weight:bold;border-radius:4px}
+hr{border:0;border-top:1px solid #dfe9e5;margin:21px 0}
+.axis{position:relative;height:9px;border-radius:6px;background:#edf2f0;margin:8px 0 4px}
+.axis i{position:absolute;top:0;height:100%;border-radius:5px}
+.factor{margin-top:18px}footer{font-size:14px}#err{color:#a42a22}
+@media(max-width:550px){form{display:grid;grid-template-columns:100%}header{font-size:10px}.row{gap:6px}body{padding:20px 12px}}
 </style>
-<header>◈ NETWORK SECURITY <a href="https://github.com/Muheet-Mehraj/Network-Security">SOURCE ↗</a></header>
-<h1>Check a link before<br>you open it.</h1>
-<p>We check the hostname, scheme and presence of user information. We ignore paths and never visit the site.</p>
-<form><label for="url">Website address</label><input id="url" required type="url" maxlength="4096" placeholder="https://example.org" autocomplete="off">
-<button>Check URL →</button><output aria-live="polite"></output></form>
-<small>Even a low score can miss phishing. Avoid sharing private links. Scoring runs locally in your browser.</small>
-<aside id="stats">Browser demo · No live monitoring · Confidence is uncalibrated</aside>
-<script src="score.js"></script>
+<header>◈ Network Security <a href="https://github.com/Muheet-Mehraj/Network-Security">Source ↗</a></header>
+<h1>Check a link before you open it.</h1>
+<p>We inspect the address without visiting the site. Paths and page content are ignored.</p>
+<section><label for="url">Website address</label>
+<form><input id="url" type="url" autocomplete="off" required maxlength="4096" placeholder="https://example.org"><button>Check URL →</button></form>
+<div id="err" role="alert"></div></section>
+<main hidden aria-live="polite">
+<section>
+<div class="tag">Phishing risk · Model score</div>
+<div class="row"><h2 id="verdict"></h2><h2 id="value"></h2></div>
+<div id="meter" role="meter" aria-label="Phishing score" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div>
+<div class="row"><small>0% · Lower</small><small>50% threshold</small><small>100% · Higher</small></div>
+<hr>
+<div class="tag" id="kind"></div><div id="host"></div>
+<div id="warnings"></div>
+<small>Brand checks use a limited list and run separately from the model.</small>
+<hr>
+<h3>What moved the score?</h3>
+<small>Top SHAP contributions in percentage points. Left lowers risk and right raises it.</small>
+<div id="bars"></div>
+</section>
+</main>
+<footer>Scores are uncalibrated. A low score can still miss phishing. <span id="mode">Scoring runs in your browser.</span><p id="stats"></p></footer>
+<script src="./tldts.js"></script><script src="./inspect.js"></script>
+<script src="./score.js"></script>
 <script>
-const out=document.querySelector('output'), pct=x=>(100*x).toFixed(1)+'%'
-const model=fetch('./model.json').then(r=>r.json())
-document.querySelector('form').onsubmit=async e=>{
+const $=s=>document.querySelector(s)
+const local=typeof score==='function'
+const make=(tag,text,cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e}
+const red='#b53728',green='#08745d'
+function render(r,d){
+ const color=r.phishing?red:green
+ $('#value').textContent=(100*r.risk).toFixed(1)+'%'
+ $('#value').style.color=color
+ $('#verdict').textContent=r.phishing?'Likely phishing':'Lower model risk'
+ $('#meter').setAttribute('aria-valuenow',100*r.risk)
+ $('#fill').style.cssText='background:'+color+';width:'+100*r.risk+'%'
+ $('#kind').textContent=d.kind
+ $('#host').replaceChildren(d.host.slice(0,-d.domain.length),make('mark',d.domain))
+ $('#warnings').replaceChildren(...d.warnings.map(w=>make('div',w,'issue')))
+ const h=d.host.replace(/^www\./,'')
+ const notes={
+ host_length:['Host length','The model counted '+h.length+' characters in the hostname.'],
+ digits:['Numbers','The hostname contains '+(h.match(/[0-9]/g)||[]).length+' digits.'],
+ hyphens:['Hyphens','The model counted '+(h.split('-').length-1)+' hyphens in the hostname.'],
+ http:['Connection',d.https?'HTTPS encrypts the connection. It cannot verify the site’s intentions.':'HTTP sends information without transport encryption.'],
+ userinfo:['Sign-in details',d.host&&$('#url').value.split('/')[2].split(/[?#]/)[0].includes('@')?'The text before @ can obscure the destination.':'No sign-in details appear before the hostname.'],
+ punycode:['International spelling',h.includes('xn--')?'Encoded characters can resemble letters in other names.':'The host has no encoded international labels.']}
+ const scale=Math.max(.1,...Object.values(r.reasons).map(Math.abs))
+ $('#bars').replaceChildren()
+ for(const [key,v] of Object.entries(r.reasons)){
+  const [label,note]=notes[key],box=make('div','','factor'),row=make('div','','row')
+  const number=make('b',(v>0?'+':'')+(v*100).toFixed(2)+' pts')
+  number.style.color=v>0?red:green
+  row.append(make('b',label),number)
+  const track=make('div','','axis'),bar=make('i','')
+  bar.style.cssText='background:'+number.style.color+';width:'+Math.abs(v)*50/scale+'%;'+(v>0?'left':'right')+':50%'
+  track.append(bar);box.append(row,track,make('small',note));$('#bars').append(box)
+ }
+ $('main').hidden=false
+}
+let model,seq=0
+$('#url').oninput=()=>{seq++;$('main').hidden=true;$('#err').textContent=''}
+$('form').onsubmit=async e=>{
  e.preventDefault()
- out.textContent='Checking…'
+ const raw=$('#url').value,id=++seq
+ $('main').hidden=true
+ $('#err').textContent='Checking…'
  try{
- const r=score(document.querySelector('input').value,await model)
- out.textContent='\n'+(r.phishing?'Likely phishing':'Lower risk')+' · '+pct(r.confidence)+' model confidence\n\nTop influences on phishing score (SHAP)\n'+Object.entries(r.reasons).map(([k,v])=>k.replaceAll('_',' ')+'   '+(v>0?'+':'')+(100*v).toFixed(2)+' points').join('\n')
- }catch{out.textContent='Unable to score. Check the HTTP or HTTPS address and try again.'}
+  const d=inspectURL(raw)
+  if(local&&!model)model=await (await fetch('./model.json')).json()
+  const r=local?score(raw,model):await (await fetch('/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw})})).json()
+  if(seq!==id)return
+  render(r,d);$('#err').textContent=''
+ }catch{if(seq===id)$('#err').textContent='Could not score this address. Check the HTTP or HTTPS URL and try again.'}
+}
+if(!local){
+ $('#mode').textContent='The API records numeric features and scores. Avoid private links.'
+ async function refresh(){
+  const s=await (await fetch('/status')).json()
+  $('#stats').textContent='Production v'+s.production+' · Shadow '+(s.staging||'off')+' · Drift '+(s.drift==null?'awaiting traffic':(100*s.drift).toFixed(1)+'%')+' '+(s.action||'')
+ }
+ refresh();setInterval(refresh,60000)
 }
 </script></html>

@@ -50,3 +50,9 @@ Each changed batch trains a candidate on the base training partition plus review
 ## Publishing
 
 GitHub Actions runs Ruff, pytest and Docker build on pushes and pull requests. Passing main pushes publish GHCR tags latest and the commit SHA. Add a Hugging Face write token as the GitHub Actions secret HF_TOKEN. The release job creates or updates the token owner's network-security static Space. The demo runs the exported forest and Shapley calculations in the browser. Browser URL normalization can differ from Python for unusual inputs. The API, logging and retraining run separately through Docker Compose. Reserve that name for this project. Space storage is ephemeral, so logs, registry and reviewed labels can disappear on restart.
+
+## Reading the [live demo](https://muheet-mehraj-network-security.static.hf.space/index.html)
+
+The highlighted portion uses the bundled tldts 7.6.9 public suffix list, including private hosting boundaries. Reserved examples and estimated domains are labeled separately. This check cannot establish ownership. A small list of brands, known domains and simple character substitutions provides independent warnings. A warning can be wrong and the absence of one is no guarantee.
+
+The meter shows phishing score even when the predicted class is lower risk. Contributions use percentage points relative to the model baseline. Each chart scales to its largest displayed contribution with a minimum range of ±10 points. The UI shows only the three strongest influences. Run `node test_ui.js` for domain and brand regression checks.
