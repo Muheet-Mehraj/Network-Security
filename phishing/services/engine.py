@@ -1,25 +1,16 @@
-import os
-from pathlib import Path
-
 import mlflow
 import pandas as pd
 import shap
-from evidently.metrics import DatasetDriftMetric
-from evidently.report import Report
 from sklearn.metrics import f1_score
 
-from train import data, parse, select, split
+from phishing.config import DATA, ROOT, THRESHOLD, WINDOW
+from phishing.ml.datasets import data, split
+from phishing.ml.features import parse
+from phishing.ml.training import select
+
+from .monitoring import drift
 
 NAME = "url-forest-v2"
-ROOT = Path(os.getenv("STATE", "state")).resolve()
-WINDOW = int(os.getenv("WINDOW", "200"))
-THRESHOLD = float(os.getenv("DRIFT", "0.4"))
-
-
-def drift(ref: pd.DataFrame, current: pd.DataFrame) -> float:
-    report = Report(metrics=[DatasetDriftMetric()])
-    report.run(reference_data=ref, current_data=current)
-    return report.as_dict()["metrics"][0]["result"]["share_of_drifted_columns"]
 
 
 class Engine:
@@ -41,7 +32,7 @@ class Engine:
         self.ref, self.labels = x.loc[a], y.loc[a]
         self.groups = g.loc[a]
         self.blocked = set(g.loc[b.union(c)])
-        self.blocked.update(data("audit.csv.gz")[2])
+        self.blocked.update(data(DATA / "audit.csv.gz")[2])
         self.gate = x.loc[b], y.loc[b]
         if not self.client.search_registered_models(filter_string=f"name = '{NAME}'"):
             self.client.create_registered_model(NAME)

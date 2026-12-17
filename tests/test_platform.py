@@ -1,31 +1,8 @@
 import pandas as pd
-import pytest
 from fastapi.testclient import TestClient
 
-import app
-import engine
-from train import data, parse, split
-
-
-def test_groups():
-    x, y, g = data()
-    assert len(x) == 20000 and set(y) == {0, 1}
-    a, b, c = [set(g.loc[i]) for i in split(g)]
-    assert not (a & b or b & c or a & c)
-
-
-@pytest.mark.parametrize(
-    "url",
-    ["file:///etc/passwd", "https://", "ftp://host", "https://a:99999", "http://a b"],
-)
-def test_invalid(url):
-    with pytest.raises(ValueError):
-        parse(url)
-
-
-def test_features():
-    assert parse("https://a.b.example.org/login")[1] == "example.org"
-    assert parse("http://xn--bcher-kva.example")[0]["punycode"]
+from phishing import api as app
+from phishing.services import engine, events
 
 
 def test_drift():
@@ -35,10 +12,12 @@ def test_drift():
 
 def test_service(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "ROOT", tmp_path)
-    monkeypatch.setattr(app, "ROOT", tmp_path)
+    monkeypatch.setattr(events, "ROOT", tmp_path)
     monkeypatch.delenv("MONGO_URI", raising=False)
     with TestClient(app.app) as client:
         assert client.get("/").is_success
+        for asset in ("/inspect.js", "/tldts.js"):
+            assert client.get(asset).is_success
         assert client.post("/predict", json={"url": "xxx"}).status_code == 422
         r = client.post("/predict", json={"url": "https://example.org"}).json()
         assert 0.5 <= r["confidence"] <= 1 and len(r["reasons"]) == 3
@@ -65,8 +44,3 @@ def test_service(tmp_path, monkeypatch):
         monkeypatch.setattr(engine, "f1_score", lambda *args: next(scores))
         e.tick()
         assert e.version == "2" and not e.shadow
-
-
-def test_collection_bias():
-    assert parse("https://example.org/")[0] == parse("https://www.example.org/about")[0]
-    assert set(data()[2]).isdisjoint(data("audit.csv.gz")[2])

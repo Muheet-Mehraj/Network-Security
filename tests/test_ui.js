@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict')
-const inspect=require('./demo/inspect.js')
+const inspect=require('../demo/inspect.js')
 const check=h=>inspect('https://'+h)
 const spoof=check('login.microsoft.com.security-check.example')
 assert.equal(spoof.domain,'security-check.example')

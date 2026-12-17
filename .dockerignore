@@ -1,10 +1,10 @@
 *
 !requirements.txt
-!train.py
-!engine.py
-!app.py
-!urls.csv.gz
-!audit.csv.gz
+!phishing/
+!phishing/**/*.py
+!data/*.csv.gz
+**/__pycache__/
+**/*.pyc
 
 !demo/index.html
 !demo/inspect.js

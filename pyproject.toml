@@ -1,4 +1,7 @@
 [tool.pytest.ini_options]
-python_files = ["test_platform.py"]
+testpaths = ["tests"]
+pythonpath = ["."]
+
 [tool.ruff]
-include = ["app.py","engine.py","train.py","test_platform.py","publish.py","export_demo.py"]
+target-version = "py312"
+extend-exclude = ["legacy"]

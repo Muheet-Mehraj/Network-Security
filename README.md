@@ -3,9 +3,9 @@
 [![CI and deployment](https://github.com/Muheet-Mehraj/Network-Security/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/Muheet-Mehraj/Network-Security/actions/workflows/main.yml)
 [![Try the Hugging Face Space](https://img.shields.io/badge/Hugging%20Face-Live%20demo-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/spaces/Muheet-Mehraj/network-security)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115.14-009688?logo=fastapi&logoColor=white)](app.py)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115.14-009688?logo=fastapi&logoColor=white)](phishing/api.py)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](compose.yaml)
-[![MLflow](https://img.shields.io/badge/MLflow-2.22.1-0194E2?logo=mlflow&logoColor=white)](engine.py)
+[![MLflow](https://img.shields.io/badge/MLflow-2.22.1-0194E2?logo=mlflow&logoColor=white)](phishing/services/engine.py)
 [![Phishing F1 on held-out domains](https://img.shields.io/badge/Phishing%20F1-0.865-126554)](#model-evaluation)
 
 **Check a URL without opening it.** A random forest scores the address, and a visual report explains which features raised or lowered the score. A separate domain check helps readers spot familiar brand names embedded in an unrelated hostname.
@@ -68,7 +68,7 @@ The public demo runs independently of the API. Its traffic cannot trigger backen
 
 ### What the checker reads
 
-[Training and inference](train.py) use six features after normalizing the hostname and removing a leading `www.`.
+[Training and inference](phishing/ml/features.py) use six features after normalizing the hostname and removing a leading `www.`.
 
 | Feature | Meaning |
 |---|---|
@@ -157,18 +157,18 @@ Phishing is the positive class. Model selection uses mean F1 across three strati
 
 ### How the evaluation avoids overlap
 
-1. Start with 20,000 deduplicated URLs in `urls.csv.gz`. Group by registrable domain, falling back to the host when necessary.
+1. Start with 20,000 deduplicated URLs in `data/urls.csv.gz`. Group by registrable domain, falling back to the host when necessary.
 2. Reserve 20% of groups for the original test split. Reserve 20% of the remaining groups for future promotion decisions. Fit and select models on the training groups only.
 3. Early smoke tests exposed collection bias in path structure and dot counts. After removing those signals and normalizing `www.`, retire the original URL test split.
-4. Report the revised model on `audit.csv.gz`, a separate sample of 5,000 distinct domains outside the entire development sample. The source was deduplicated and shuffled with seed 81. The promotion process excludes these domains.
+4. Report the revised model on `data/audit.csv.gz`, a separate sample of 5,000 distinct domains outside the entire development sample. The source was deduplicated and shuffled with seed 81. The promotion process excludes these domains.
 
 The audit comes from the same underlying collection and has no temporal holdout. Evaluate recent, independently labeled traffic before relying on these results in another environment.
 
-The [original CSV](Network_Data/phisingData.csv) contains precomputed page and reputation signals that cannot be recovered from a URL alone. Its benchmark groups identical feature vectors and treats `Result = -1` as phishing. The two rows above measure different tasks and cannot establish which model would perform better on the same traffic.
+The [original CSV](legacy/Network_Data/phisingData.csv) contains precomputed page and reputation signals that cannot be recovered from a URL alone. Its benchmark groups identical feature vectors and treats `Result = -1` as phishing. The two rows above measure different tasks and cannot establish which model would perform better on the same traffic.
 
 ## Drift and retraining
 
-The [monitor](engine.py) checks incoming data every minute. The following defaults apply to a single API worker.
+The [monitor](phishing/services/engine.py) checks incoming data every minute. The following defaults apply to a single API worker.
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -201,19 +201,19 @@ python -m pip install -r requirements.txt pytest httpx ruff
 
 ruff check .
 python -m pytest -q
-node test_ui.js
+node tests/test_ui.js
 docker compose config -q
 ```
 
 | Command | Purpose |
 |---|---|
-| `python train.py` | Reproduce both benchmark reports |
-| `uvicorn app:app --port 7860` | Run the standalone API with SQLite |
-| `python export_demo.py` | Train the base forest and write `demo/model.json` |
+| `python -m phishing.ml.training` | Reproduce both benchmark reports |
+| `uvicorn phishing.api:app --port 7860` | Run the standalone API with SQLite |
+| `python -m scripts.export_demo` | Train the base forest and write `demo/model.json` |
 | `python -m http.server 8080 --directory demo` | Serve the exported browser demo at [localhost:8080](http://localhost:8080/) |
-| `k6 run load.js` | Run three virtual users for 30 seconds against the local API |
+| `k6 run tests/load/load.js` | Run three virtual users for 30 seconds against the local API |
 
-The [Python suite](test_platform.py) checks input validation, split isolation, drift, API responses, shadow scoring and promotion logic. The [JavaScript suite](test_ui.js) covers domain boundaries, private suffixes, misleading brand references and IP addresses.
+The [Python suite](tests/) checks input validation, split isolation, drift, API responses, shadow scoring and promotion logic. The [JavaScript suite](tests/test_ui.js) covers domain boundaries, private suffixes, misleading brand references and IP addresses.
 
 **Latency.** A local loopback measurement with SQLite and one persistent HTTPX connection recorded **7.50 ms median** and **9.34 ms p95** over 100 sequential requests after one warmup. This was a single-client measurement. Run the separate k6 test on an isolated instance because synthetic traffic affects drift.
 
@@ -224,19 +224,38 @@ The [GitHub Actions workflow](.github/workflows/main.yml) runs on pushes and pul
 After a successful push to `main`, two jobs run independently.
 
 - **Container release** publishes `ghcr.io/muheet-mehraj/network-security` with the commit SHA and `latest` tags. Use the SHA to pin a specific build.
-- **Static demo** uses [publish.py](publish.py) to upload the browser assets and exported model to the [Hugging Face Space](https://huggingface.co/spaces/Muheet-Mehraj/network-security). Fork maintainers need an Actions secret named `HF_TOKEN` with write access to the token owner's `network-security` Space. Never commit the token.
+- **Static demo** uses [publish.py](scripts/publish.py) to upload the browser assets and exported model to the [Hugging Face Space](https://huggingface.co/spaces/Muheet-Mehraj/network-security). Fork maintainers need an Actions secret named `HF_TOKEN` with write access to the token owner's `network-security` Space. Never commit the token.
 
 ## Repository guide
 
-| Path | Responsibility |
-|---|---|
-| [train.py](train.py) | URL parsing, feature extraction, grouped splits and evaluation |
-| [app.py](app.py) | FastAPI routes, event storage and monitoring schedule |
-| [engine.py](engine.py) | Inference, SHAP, registry, drift checks and candidate promotion |
-| [demo/](demo/) | Shared UI, JavaScript inference, domain inspector and suffix data |
-| [export_demo.py](export_demo.py) | Serialization of the trained forest for browser inference |
-| [Dockerfile](Dockerfile) and [compose.yaml](compose.yaml) | API image and local services |
-| [Networksecurity/](Networksecurity/) and [main.py](main.py) | Earlier batch pipeline retained for reference, outside the current service and test suite |
+Run commands from the repository root. The active Python package is [phishing/](phishing/). Shared paths and runtime defaults live in [config.py](phishing/config.py).
+
+```text
+.
+├── phishing/
+│   ├── api.py                 FastAPI routes and monitoring schedule
+│   ├── config.py              Resource paths and environment settings
+│   ├── ml/
+│   │   ├── features.py        URL parsing and feature extraction
+│   │   ├── datasets.py        Validation, sampling and grouped splits
+│   │   └── training.py        Model selection and benchmark reports
+│   └── services/
+│       ├── engine.py          Inference, MLflow and promotion decisions
+│       ├── events.py          SQLite and MongoDB event storage
+│       └── monitoring.py      Evidently drift calculation
+├── data/                      Development and audit samples
+├── demo/                      Shared UI and browser inference
+├── scripts/                   Model export and Space publication
+├── tests/                     Python and JavaScript regression suites
+│   └── load/                  k6 scenarios
+├── docs/                      Report screenshots
+├── legacy/                    Earlier batch pipeline and benchmark CSV
+├── .github/workflows/         CI and release jobs
+├── Dockerfile                 API image
+└── compose.yaml               Local service stack
+```
+
+The [legacy pipeline](legacy/) preserves the original directory layout for reference. Its CSV is used only by the historical benchmark. The current API, browser export and container do not import the legacy code.
 
 ## Data and attribution
 

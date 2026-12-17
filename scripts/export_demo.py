@@ -1,7 +1,8 @@
 import json
-from pathlib import Path
 
-from train import data, select, split
+from phishing.config import DEMO
+from phishing.ml.datasets import data, split
+from phishing.ml.training import select
 
 
 def export() -> None:
@@ -23,7 +24,7 @@ def export() -> None:
                 )
             )
         )
-    Path("demo/model.json").write_text(json.dumps(trees, separators=(",", ":")))
+    (DEMO / "model.json").write_text(json.dumps(trees, separators=(",", ":")))
 
 
 if __name__ == "__main__":

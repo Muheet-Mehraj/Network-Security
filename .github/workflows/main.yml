@@ -12,10 +12,17 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt pytest httpx ruff
-      - run: node test_ui.js
+      - run: node tests/test_ui.js
       - run: ruff check . && python -m pytest -q
       - run: docker compose config -q && docker build -t check .
-      - run: python export_demo.py
+      - name: Smoke test container entry point and bundled assets
+        run: |
+          docker run --rm -d --name checker -p 127.0.0.1:7860:7860 check
+          trap 'docker logs checker; docker stop checker || true' EXIT
+          curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:7860/status
+          curl -fsS http://localhost:7860/ -o /dev/null
+          curl -fsS http://localhost:7860/predict -H 'Content-Type: application/json' -d '{"url":"https://example.org"}'
+      - run: python -m scripts.export_demo
       - uses: actions/upload-artifact@v4
         with:
           name: browser-model
@@ -56,4 +63,4 @@ jobs:
       - name: Publish static Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python publish.py
+        run: python -m scripts.publish
