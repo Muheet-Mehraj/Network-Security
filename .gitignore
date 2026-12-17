@@ -1,3 +1,14 @@
-venv
-.env__pycache__/
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.log
+*.pkl
+state/
+mlruns/
+artifacts/

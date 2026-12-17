@@ -1,208 +1,46 @@
-# Network-Security
+# Network Security · URL phishing detection
 
-**Production-grade ML pipeline for network threat classification — containerized, cloud-deployed, and CI/CD automated.**
+Paste an HTTP(S) URL into the web UI or POST it to FastAPI. The service parses eleven lexical features locally, scores them with a random forest and returns three signed TreeSHAP contributions to the phishing score. It never opens the URL. Confidence is the winning class score and is uncalibrated. A low score cannot establish that a site is safe.
 
-![python](https://img.shields.io/badge/python-3.9+-blue)
-![ml](https://img.shields.io/badge/ml-classification-green)
-![docker](https://img.shields.io/badge/docker-ready-blue)
-![aws](https://img.shields.io/badge/AWS-ECR-orange?logo=amazonaws)
-![ci/cd](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-black?logo=githubactions)
-![mlflow](https://img.shields.io/badge/tracking-MLflow-blue)
-![status](https://img.shields.io/badge/project-active-success)
+## Try it
 
----
+Run `docker compose up --build` and allow time for initial training. Open [the UI](http://localhost:7860), [API docs](http://localhost:7860/docs), [monitor](http://localhost:7860/status) or [MLflow](http://localhost:5000). MongoDB stays internal. Only give trusted users access to MLflow and its artifacts.
 
-## Overview
-
-Classifies network traffic as **legitimate or malicious (phishing)** using a supervised ML pipeline built to production standards. The system covers the full lifecycle — data ingestion from MongoDB, schema validation, KNN imputation, automated model selection, artifact sync to AWS S3, and a FastAPI inference endpoint — all containerized with Docker and deployed to AWS ECR via GitHub Actions.
-
----
-
-## Model Performance
-
-| Metric     | Score                          |
-|------------|-------------------------------|
-| F1 Score   | **97.65%**                    |
-| Precision  | **97.00%**                    |
-| Recall     | **98.31%**                    |
-| Baseline   | 93.00% (Logistic Regression)  |
-| Best Model | Random Forest (GridSearchCV)  |
-| Dataset    | 11,055 samples · 56% legitimate / 44% phishing |
-| Validation | 10 MLflow runs on DagsHub     |
-
-Model selected via **GridSearchCV across 5 classifiers and 30+ hyperparameter combinations**. All runs tracked and versioned in MLflow.
-
----
-
-## Architecture
-
-```
-MongoDB Atlas (Raw Data)
-        ↓
-  Data Ingestion — push_data.py
-        ↓
-  Schema Validation — data_schema/
-        ↓
-  KNN Imputation + Feature Engineering
-        ↓
-  GridSearchCV — 5 classifiers, 30+ hyperparameters
-        ↓
-  KS-2 Drift Detection (train vs test split)
-        ↓
-  best_model.pkl → AWS S3 artifact sync
-        ↓
-  FastAPI Inference API — app.py
-        ↓
-  Docker Container
-        ↓
-  AWS ECR → GitHub Actions CI/CD
+```sh
+curl -s http://localhost:7860/predict -H 'Content-Type: application/json' -d '{"url":"https://example.org/"}'
 ```
 
----
+For standalone development use Python 3.12 in a fresh virtual environment.
 
-## Engineering Highlights
-
-- **Automated model selection** — GridSearchCV across Logistic Regression, Random Forest, Decision Tree, Gradient Boosting, and AdaBoost; best model improved F1 from 93% to 97.65%
-- **KS-2 drift detection** — statistical test between train and test splits to catch distribution shift before deployment
-- **MLflow experiment tracking** — all 10 runs logged on DagsHub with metrics, parameters, and artifacts
-- **Modular pipeline** — ingestion, validation, training, and inference fully decoupled as separate stages
-- **Schema-driven validation** — data quality enforced at ingestion before every training run
-- **S3 artifact sync** — model and preprocessor automatically pushed to AWS S3 after every successful training run
-- **19 automated CI/CD deployments** — zero manual deployments, full GitHub Actions → Docker → AWS ECR pipeline
-
----
-
-## Technology Stack
-
-| Category        | Technology                              |
-|-----------------|-----------------------------------------|
-| Language        | Python 3.9+                             |
-| ML              | Scikit-learn, XGBoost                   |
-| Experiment Tracking | MLflow, DagsHub                     |
-| Data            | NumPy, Pandas, KNN Imputation           |
-| API             | FastAPI                                 |
-| Database        | MongoDB Atlas                           |
-| Artifact Storage| AWS S3                                  |
-| Containerization| Docker                                  |
-| Container Registry | AWS ECR                              |
-| CI/CD           | GitHub Actions                          |
-
----
-
-## Project Structure
-
-```
-Network-Security/
-│
-├── .github/workflows/     # GitHub Actions → AWS ECR CI/CD pipeline
-│
-├── Network_Data/          # Training dataset (phishing detection)
-├── valid_data/            # Validation / test data
-├── data_schema/           # Schema validation rules
-├── final_model/           # Model artifacts
-├── best_model.pkl         # Trained classification model
-│
-├── Networksecurity/       # Core ML pipeline package
-├── templates/             # FastAPI inference UI
-│
-├── app.py                 # FastAPI application entry point
-├── main.py                # Pipeline execution (training)
-├── push_data.py           # Data ingestion → MongoDB
-├── test_mongodb.py        # Database connectivity test
-│
-├── Dockerfile             # Docker configuration
-├── requirements.txt       # Python dependencies
-└── setup.py               # Package configuration
+```sh
+python -m pip install -r requirements.txt pytest httpx ruff
+ruff check .
+python -m pytest -q
+python train.py
+uvicorn app:app --port 7860
 ```
 
----
+Single worker only. Without MONGO_URI, prediction events use SQLite under STATE (default state/). Events retain numeric features, versions and scores. No raw input URLs are stored by the prediction handler. Protect the databases, set retention limits before sustained use and avoid submitting sensitive links. Run `k6 run load.js` against an isolated local instance since synthetic traffic affects drift.
 
-## Local Setup
+## Evaluation
 
-### Prerequisites
-- Python 3.9+
-- Docker
-- MongoDB Atlas connection string
-- AWS credentials (for S3 and ECR)
+Phishing is the positive class. Seed 42, group shuffle split, 20% of groups for final testing, 20% of remaining groups for promotion. Select depth 6 or 12 with mean three-fold stratified group CV F1 on training only. Both winners used depth 12 and 60 trees.
 
-### Run Locally
+| Dataset | Group | CV F1 | Test rows | Precision | Recall | F1 |
+|---|---|---:|---:|---:|---:|---:|
+| URL service | Registrable domain or host | .96437 | 3508 | .98675 | .97386 | .98026 |
+| Original 30 features | Identical feature vectors | .93034 | 2144 | .96062 | .95175 | .95616 |
 
-```bash
-git clone https://github.com/Muheet-Mehraj/Network-Security.git
-cd Network-Security
+These are different datasets. The original CSV lacks URLs and includes page and reputation signals. Its Result value -1 indicates phishing. Its benchmark cannot establish live performance. Even the URL benchmark can reflect collection artifacts such as path length and HTTPS frequency. It has no temporal holdout. Evaluate fresh verified traffic before relying on these scores.
 
-python -m venv venv
-venv\Scripts\activate        # Windows
-# source venv/bin/activate   # macOS/Linux
+urls.csv.gz contains a seeded sample of 20,000 deduplicated URL and label pairs from [PhiUSIIL Phishing URL Dataset](https://doi.org/10.24432/C5M002), Prasad & Chandra, UCI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Treat URLs as unsafe data. To regenerate, download the UCI zip and run `python -c 'import train; train.sample("source.zip")'`. Legacy batch scripts in Networksecurity and main.py belong to the earlier AWS pipeline and are outside this runtime and test suite.
 
-pip install -r requirements.txt
-```
+## Retraining
 
-Create a `.env` file in the root:
+Every minute Evidently compares the latest WINDOW predictions (default 200) with the initial training distribution. At least DRIFT (default 0.4) of columns must drift. Drift alone supplies no labels. Maintain a cumulative reviewed CSV with headers URL,label and both classes (0 phishing, 1 legitimate). Exclude evaluation domains. For Compose supply it with `docker compose cp verified.csv api:/state/verified.csv`. Standalone uses state/verified.csv.
 
-```env
-MONGO_DB_URL=your_mongodb_connection_string
-AWS_ACCESS_KEY_ID=your_key
-AWS_SECRET_ACCESS_KEY=your_secret
-AWS_REGION=your_region
-AWS_BUCKET_NAME=your_bucket
-```
+Each changed batch trains a candidate on the base training partition plus reviewed records. MLflow assigns the staging alias. The next window records both scores while production alone answers requests. The monitor reports disagreement and promotes only on strictly higher phishing F1 on the promotion partition. Refresh that partition periodically to limit selection bias. The final test partition stays outside the loop.
 
-Then run:
+## Publishing
 
-```bash
-python push_data.py   # Ingest data into MongoDB
-python main.py        # Run training pipeline
-python app.py         # Start FastAPI inference server
-```
-
-### Docker
-
-```bash
-docker build -t network-security .
-docker run -p 5000:5000 network-security
-```
-
----
-
-## CI/CD Pipeline
-
-Every push to `main` triggers:
-
-1. GitHub Actions workflow starts
-2. Docker image built automatically
-3. Image pushed to **AWS Elastic Container Registry (ECR)**
-4. Deployment updated
-
-**19 successful automated deployments** — no manual intervention at any stage.
-
----
-
-## Limitations
-
-- Relies on supervised patterns in training data — novel, unseen attack vectors may be missed
-- Not a real-time packet capture system; operates on pre-collected network traffic features
-- Dataset quality directly impacts detection accuracy
-
----
-
-## Future Improvements
-
-- [ ] Real-time traffic ingestion via packet capture
-- [ ] SHAP / LIME explainability for model decisions
-- [ ] Auto-retraining pipeline triggered by drift detection
-- [ ] Kubernetes deployment for horizontal scaling
-- [ ] Deep learning models (LSTM) for sequential traffic pattern detection
-
----
-
-## Author
-
-**Muheet Mehraj**
-[GitHub](https://github.com/Muheet-Mehraj) · [LinkedIn](https://linkedin.com/in/muheet-mehraj) · muheetmehraj93@gmail.com
-
----
-
-## License
-
-MIT License — free to use, modify, and distribute.
+GitHub Actions runs Ruff, pytest and Docker build on pushes and pull requests. Passing main pushes publish GHCR tags latest and the commit SHA. For Render, make the package readable, create a free image-backed service from ghcr.io/muheet-mehraj/network-security:latest on port 7860, disable independent deploys and configure the RENDER_DEPLOY_HOOK repository secret. Check memory limits before launch. Free ephemeral disks lose models and logs on restart. No hosted persistence is provisioned here.

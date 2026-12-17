@@ -1,88 +1,98 @@
-import sys
+import asyncio
+import json
+import logging
 import os
+import sqlite3
+from contextlib import asynccontextmanager
 
-import certifi
-ca = certifi.where()
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from pymongo import MongoClient
 
-from dotenv import load_dotenv
-load_dotenv()
-mongo_db_url = os.getenv("MONGODB_URL_KEY")
-print(mongo_db_url)
-import pymongo
-from Networksecurity.exception.exception import NetworkSecurityException
-from Networksecurity.logging.logger import logging
-from Networksecurity.pipeline.training_pipeline import TrainingPipeline
-
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, File, UploadFile,Request
-from uvicorn import run as app_run
-from fastapi.responses import Response
-from starlette.responses import RedirectResponse
-import pandas as pd
-
-from Networksecurity.utils.main_utils.utils import load_object
-
-from Networksecurity.utils.ml_utils.model.estimator import NetworkModel
+from engine import ROOT, WINDOW, Engine
 
 
-client = pymongo.MongoClient(mongo_db_url, tlsCAFile=ca)
+class Local:
+    def __init__(self):
+        ROOT.mkdir(exist_ok=True, parents=True)
+        with self.db() as db:
+            db.execute("create table if not exists events(payload text)")
 
-from Networksecurity.constant.training_pipeline import DATA_INGESTION_COLLECTION_NAME
-from Networksecurity.constant.training_pipeline import DATA_INGESTION_DATABASE_NAME
+    def db(self):
+        return sqlite3.connect(ROOT / "events.db")
 
-database = client[DATA_INGESTION_DATABASE_NAME]
-collection = database[DATA_INGESTION_COLLECTION_NAME]
+    def insert_one(self, row):
+        with self.db() as db:
+            db.execute("insert into events values (?)", (json.dumps(row),))
 
-app = FastAPI()
-origins = ["*"]
+    def recent(self, v, s):
+        with self.db() as db:
+            return [
+                json.loads(r[0])
+                for r in db.execute(
+                    "select payload from events where json_extract(payload,'$.production')=? and json_extract(payload,'$.staging') is ? order by rowid desc limit ?",
+                    (v, s, WINDOW),
+                )
+            ]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-from fastapi.templating import Jinja2Templates
-templates = Jinja2Templates(directory="./templates")
+class Mongo:
+    def __init__(self, uri: str):
+        self.events = MongoClient(uri).network.events
+        self.events.create_index([("production", 1), ("staging", 1), ("_id", -1)])
 
-@app.get("/", tags=["authentication"])
-async def index():
-    return RedirectResponse(url="/docs")
+    def insert_one(self, row):
+        self.events.insert_one(row)
 
-@app.get("/train")
-async def train_route():
+    def recent(self, v, s):
+        return list(
+            self.events.find({"production": v, "staging": s})
+            .sort("_id", -1)
+            .limit(WINDOW)
+        )
+
+
+async def monitor(engine):
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(engine.tick)
+        except Exception:
+            logging.getLogger(__name__).exception("Monitoring failed")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    uri = os.getenv("MONGO_URI")
+    app.state.engine = Engine(Mongo(uri) if uri else Local())
+    task = asyncio.create_task(monitor(app.state.engine))
     try:
-        train_pipeline=TrainingPipeline()
-        train_pipeline.run_pipeline()
-        return Response("Training is successful")
-    except Exception as e:
-        raise NetworkSecurityException(e,sys)
-    
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+class Input(BaseModel):
+    url: str = Field(max_length=4096)
+
+
+@app.get("/")
+def home():
+    return FileResponse("index.html")
+
+
+@app.get("/status")
+def status() -> dict:
+    return app.state.engine.status
+
+
 @app.post("/predict")
-async def predict_route(request: Request,file: UploadFile = File(...)):
+def predict(body: Input) -> dict:
     try:
-        df=pd.read_csv(file.file)
-        #print(df)
-        preprocesor=load_object("final_model/preprocessor.pkl")
-        final_model=load_object("final_model/model.pkl")
-        network_model = NetworkModel(preprocessor=preprocesor,model=final_model)
-        print(df.iloc[0])
-        y_pred = network_model.predict(df)
-        print(y_pred)
-        df['predicted_column'] = y_pred
-        print(df['predicted_column'])
-        #df['predicted_column'].replace(-1, 0)
-        #return df.to_json()
-        df.to_csv('prediction_output/output.csv')
-        table_html = df.to_html(classes='table table-striped')
-        #print(table_html)
-        return templates.TemplateResponse("table.html", {"request": request, "table": table_html})
-        
-    except Exception as e:
-            raise NetworkSecurityException(e,sys)
-
-    
-if __name__=="__main__":
-    app_run(app,host="0.0.0.0",port=8000)
+        return app.state.engine.predict(body.url)
+    except ValueError:
+        raise HTTPException(422, "Enter a valid HTTP or HTTPS URL") from None

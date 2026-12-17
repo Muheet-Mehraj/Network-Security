@@ -1,14 +1,11 @@
-python-dotenv
-pandas 
-numpy
-pymongo
-certifi
-pymongo[srv]==3.6
-scikit-learn
-dill
-pyaml
-dagshub
-
-
-
-##-e .
+fastapi==0.115.14
+uvicorn==0.34.3
+numpy==1.26.4
+pandas==2.2.3
+scikit-learn==1.6.1
+shap==0.47.2
+pymongo==4.13.2
+mlflow==2.22.1
+evidently==0.6.7
+tldextract==5.3.0
+sqlalchemy==2.0.41

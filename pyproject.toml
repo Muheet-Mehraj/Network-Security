@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+python_files = ["test_platform.py"]
+[tool.ruff]
+include = ["app.py","engine.py","train.py","test_platform.py"]
